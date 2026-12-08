@@ -961,21 +961,41 @@ const DASHBOARD_WIDGETS = {
   highlightOfTheDay:  '/dashboard/widgets/highlight-of-the-day',
 };
 
-router.get('/dashboard', async (req, res) => {
-  const ctx = requireContext(req, res);
-  if (!ctx) return;
-
-  const entries = await Promise.all(
-    Object.entries(DASHBOARD_WIDGETS).map(async ([key, p]) => [key, await bookorbit.api(req.user.id, ctx, 'GET', p)])
-  );
-
+// BookOrbit 3.7+ locks the single-widget GETs above behind App Attest (only its official mobile
+// apps pass), but the batch endpoint its own web client uses stays open and returns the same data
+// per widget. So: batch first, and the per-widget GETs only as a fallback for older servers that
+// predate the batch endpoint. Returns { key: data|null } or null when nothing could be fetched.
+async function fetchDashboardWidgets(userId, ctx) {
+  const keys = Object.keys(DASHBOARD_WIDGETS);
+  const typeOf = (key) => DASHBOARD_WIDGETS[key].split('/').pop();
+  const b = await bookorbit.api(userId, ctx, 'POST', '/dashboard/widgets/batch', { widgets: keys.map(typeOf) });
+  if (b.ok && Array.isArray(b.data?.items)) {
+    const byType = new Map(b.data.items.map(it => [it.type, it]));
+    const out = {};
+    let anyOk = false;
+    for (const key of keys) {
+      const it = byType.get(typeOf(key));
+      out[key] = it && !it.failed ? (it.data ?? null) : null;
+      anyOk = anyOk || (!!it && !it.failed);
+    }
+    if (anyOk) return out;
+  }
+  const entries = await Promise.all(keys.map(async (key) => [key, await bookorbit.api(userId, ctx, 'GET', DASHBOARD_WIDGETS[key])]));
   const out = {};
   let anyOk = false;
   for (const [key, r] of entries) {
     out[key] = r.ok ? r.data : null;
     anyOk = anyOk || r.ok;
   }
-  if (!anyOk) return res.status(502).json({ error: 'error.bookorbit_unreachable' });
+  return anyOk ? out : null;
+}
+
+router.get('/dashboard', async (req, res) => {
+  const ctx = requireContext(req, res);
+  if (!ctx) return;
+
+  const out = await fetchDashboardWidgets(req.user.id, ctx);
+  if (!out) return res.status(502).json({ error: 'error.bookorbit_unreachable' });
 
   // Annotate currentlyReading books + the highlight-of-the-day book with localBookId, same batch
   // lookup as GET /books above, so the client can link straight into the reader for anything
@@ -1007,6 +1027,7 @@ router.get('/dashboard', async (req, res) => {
 // scan on BookOrbit's side (it caches 5 min itself), so it's also cached here briefly — switching
 // tabs or reopening the panel shouldn't re-run it — and trimmed to just what the Activity tab draws.
 // Everything uses READING seconds: BookOrbit's plain totals also fold in audiobook/TTS listening.
+const boActivity = require('../services/bookorbitActivity');
 const ACTIVITY_TTL_MS = 2 * 60 * 1000;
 const activityCache = new Map(); // key -> { at, data }
 
@@ -1055,12 +1076,40 @@ function trimActivity(o) {
   };
 }
 
-async function cachedGet(req, res, ctx, key, path, trim) {
+// BookOrbit 3.7+ answers the activity-* routes with 403 "requires App Attest" (official mobile apps
+// only); a server older than those routes answers 404. Either way the same data is rebuilt from the
+// open statistics routes (services/bookorbitActivity.js). Trying the original first keeps exact
+// numbers on servers that still allow it, at the cost of one cheap request per cache miss.
+// A server found locked is remembered for a while, so the doomed request isn't repeated each time.
+const isAttestLocked = (r) => r.status === 403 || r.status === 404;
+const ATTEST_RECHECK_MS = 6 * 60 * 60 * 1000;
+const attestLockedAt = new Map(); // userId -> when the activity-* routes last refused
+
+async function activityOriginal(userId, ctx, path) {
+  const at = attestLockedAt.get(userId);
+  if (at && Date.now() - at < ATTEST_RECHECK_MS) return { ok: false, status: 403, skipped: true };
+  const r = await bookorbit.api(userId, ctx, 'GET', path);
+  if (isAttestLocked(r)) attestLockedAt.set(userId, Date.now());
+  else if (r.ok) attestLockedAt.delete(userId);
+  return r;
+}
+
+async function cachedGet(req, res, ctx, key, path, trim, rebuild) {
   const c = activityCache.get(key);
   if (!req.query.refresh && c && Date.now() - c.at < ACTIVITY_TTL_MS) return res.json(c.data);
-  const r = await bookorbit.api(req.user.id, ctx, 'GET', path);
-  if (!r.ok || !r.data) return res.status(502).json({ error: 'error.bookorbit_unreachable' });
-  const data = trim(r.data);
+  let data;
+  const r = await activityOriginal(req.user.id, ctx, path);
+  if (r.ok && r.data) {
+    data = trim(r.data);
+  } else if (isAttestLocked(r)) {
+    try { data = await rebuild(); }
+    catch (err) {
+      console.warn(`[bookorbit] activity rebuild failed (${path}):`, err.message);
+      return res.status(502).json({ error: 'error.bookorbit_unreachable' });
+    }
+  } else {
+    return res.status(502).json({ error: 'error.bookorbit_unreachable' });
+  }
   activityCache.set(key, { at: Date.now(), data });
   res.json(data);
 }
@@ -1069,7 +1118,8 @@ async function cachedGet(req, res, ctx, key, path, trim) {
 router.get('/activity', async (req, res) => {
   const ctx = requireContext(req, res);
   if (!ctx) return;
-  await cachedGet(req, res, ctx, `${req.user.id}:overview`, '/user-statistics/activity-overview', trimActivity);
+  await cachedGet(req, res, ctx, `${req.user.id}:overview`, '/user-statistics/activity-overview', trimActivity,
+    () => boActivity.fetchOverview(bookorbit.api, req.user.id, ctx));
 });
 
 // GET /api/bookorbit/activity/calendar/:year — another year's calendar (the year switcher).
@@ -1078,7 +1128,8 @@ router.get('/activity/calendar/:year', async (req, res) => {
   if (!ctx) return;
   const year = parseInt(req.params.year, 10);
   if (!Number.isInteger(year) || year < 1970 || year > new Date().getFullYear()) return res.status(400).json({ error: 'error.invalid_date' });
-  await cachedGet(req, res, ctx, `${req.user.id}:cal:${year}`, `/user-statistics/activity-calendar/${year}`, trimCalendar);
+  await cachedGet(req, res, ctx, `${req.user.id}:cal:${year}`, `/user-statistics/activity-calendar/${year}`, trimCalendar,
+    () => boActivity.fetchCalendar(bookorbit.api, req.user.id, ctx, year));
 });
 
 // GET /api/bookorbit/activity/day/:day — the reading sessions behind one heatmap cell. Sessions of
@@ -1088,9 +1139,20 @@ router.get('/activity/day/:day', async (req, res) => {
   if (!ctx) return;
   const day = String(req.params.day);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) return res.status(400).json({ error: 'error.invalid_date' });
-  const r = await bookorbit.api(req.user.id, ctx, 'GET', `/user-statistics/activity-days/${day}`);
-  if (!r.ok || !r.data) return res.status(502).json({ error: 'error.bookorbit_unreachable' });
-  const sessions = (r.data.sessions || []).filter(x => x.mediaBucket !== 'listening');
+  let readingSeconds, sessions;
+  const r = await activityOriginal(req.user.id, ctx, `/user-statistics/activity-days/${day}`);
+  if (r.ok && r.data) {
+    readingSeconds = Number(r.data.totals?.readingSeconds) || 0;
+    sessions = (r.data.sessions || []).filter(x => x.mediaBucket !== 'listening');
+  } else if (isAttestLocked(r)) {
+    try { ({ readingSeconds, sessions } = await boActivity.fetchDay(bookorbit.api, req.user.id, ctx, day)); }
+    catch (err) {
+      console.warn('[bookorbit] activity day rebuild failed:', err.message);
+      return res.status(502).json({ error: 'error.bookorbit_unreachable' });
+    }
+  } else {
+    return res.status(502).json({ error: 'error.bookorbit_unreachable' });
+  }
   const boIds = [...new Set(sessions.map(x => x.bookId).filter(Boolean))];
   let localByBoId = new Map();
   if (boIds.length) {
@@ -1101,7 +1163,7 @@ router.get('/activity/day/:day', async (req, res) => {
   }
   res.json({
     day,
-    readingSeconds: Number(r.data.totals?.readingSeconds) || 0,
+    readingSeconds,
     sessions: sessions.map(x => ({
       bookId:               x.bookId,
       localBookId:          localByBoId.get(x.bookId) || null,
