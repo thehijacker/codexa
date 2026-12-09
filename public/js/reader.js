@@ -7696,6 +7696,11 @@ function dequeueSessionRecord(clientId) {
   } catch { /* ignore */ }
 }
 
+// A permanent rejection (vs. offline / 5xx / proxy trouble, which are worth retrying).
+function isUndeliverableSession(e) {
+  return e?.status === 404 || e?.status === 400;
+}
+
 async function flushSessionCheckpoints() {
   let q;
   try { q = JSON.parse(localStorage.getItem(SESSION_Q_KEY) || '[]'); } catch { q = []; }
@@ -7710,6 +7715,12 @@ async function flushSessionCheckpoints() {
       });
       log('[stats] flushed queued session chunk for book', rec.book_id, 'pages', rec.pages_nav);
     } catch (e) {
+      // 404 = the book was deleted since (or belongs to another account), 400 = malformed record:
+      // retrying can never succeed, and keeping it re-sent the dead chunk on every reader open.
+      if (isUndeliverableSession(e)) {
+        log('[stats] dropping queued session chunk for book', rec.book_id, '- server says', e.status);
+        continue;
+      }
       warn('[stats] session chunk still undeliverable, keeping queued:', e.message);
       remaining.push(rec);
     }
@@ -7806,6 +7817,7 @@ async function endStatsSession() {
       body: JSON.stringify(rec),
     });
   } catch (e) {
+    if (isUndeliverableSession(e)) return; // book deleted meanwhile — nothing to retry
     warn('[stats] failed to deliver session chunk, queued for retry:', e.message);
     enqueueSessionRecord(rec);
   }

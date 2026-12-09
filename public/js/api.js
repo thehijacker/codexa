@@ -69,6 +69,7 @@ export async function apiFetch(path, options = {}) {
       }
     } catch { /* ignore */ }
     const err = new Error(msg);
+    err.status = res.status;
     if (body) err.data = body;
     throw err;
   }
