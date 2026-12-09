@@ -251,7 +251,7 @@ export class ChapterRenderer {
       if (!blobUrl) continue;
       try {
         const cssText   = await fetch(blobUrl).then(r => r.text());
-        const rewritten = this._clampLargeMargins(await this._expandCss(cssText, absPath, new Set([absPath])));
+        const rewritten = this._keepBookBoxes(this._keepBookAlignment(this._clampLargeMargins(await this._expandCss(cssText, absPath, new Set([absPath])))));
         const style = doc.createElement('style');
         style.textContent = rewritten;
         link.replaceWith(style);
@@ -264,8 +264,71 @@ export class ChapterRenderer {
       if (/@import/i.test(css)) {
         try { css = await this._expandCss(css, chapterBase + '_inline.css', new Set()); } catch {}
       }
-      styleEl.textContent = this._clampLargeMargins(css);
+      styleEl.textContent = this._keepBookBoxes(this._keepBookAlignment(this._clampLargeMargins(css)));
     }
+    // Same for inline style="text-align:center|right" on elements.
+    for (const el of [...doc.querySelectorAll('[style*="text-align"]')]) {
+      const v = (el.style.getPropertyValue('text-align') || '').trim();
+      if (/^(center|right|end)$/i.test(v) && !el.style.getPropertyPriority('text-align')) {
+        el.style.setProperty('text-align', v, 'important');
+        if (!el.style.getPropertyValue('text-indent')) el.style.setProperty('text-indent', '0', 'important');
+      }
+    }
+  }
+
+  // Reader CSS forces `p { text-align: justify|left !important; text-indent: … !important }`
+  // so the user's alignment/indent settings win over body text. That also flattened the
+  // deliberate exceptions — centred section titles, right-aligned signatures/dates (#56).
+  // Promote a book rule's `text-align: center|right|end` to !important, together with that
+  // rule's own text-indent (or text-indent:0 if it has none), so the reader's indent doesn't
+  // push centred text off-centre. Only
+  // rules more specific than a bare type selector then beat the reader's `p` rule, so a book
+  // that centres every `p {}` still gets the user's setting, while `.center`, `p.cut` etc. win.
+  // Reader CSS also flattens `body > div` (padding/margin 0 !important — book wrapper divs
+  // must not add side spacing on top of the reader margin) and forces the user's paragraph
+  // indent. For a real *box* the book draws — any class/id selector given a visible border,
+  // e.g. a letter panel `.paper` — that pushed the text flush against the border and indented
+  // lines the book lays out flush (#56). For those selectors only: promote their own padding/
+  // margin to !important, and promote text-indent in rules for elements *inside* them
+  // (`.paper p { text-indent: 0 }`). Book-wide no-indent rules stay under the user's setting.
+  _keepBookBoxes(cssText) {
+    if (!/border/i.test(cssText)) return cssText;
+    const RULE = /([^{}]*)\{([^{}]*)\}/g;
+    const sels = s => s.replace(/\/\*[\s\S]*?\*\//g, '').split(',').map(x => x.trim().replace(/\s+/g, ' ')).filter(Boolean);
+    const boxes = new Set();
+    for (const [, sel, body] of cssText.matchAll(RULE)) {
+      if (/^\s*@/.test(sel)) continue;
+      const hasBorder = [...body.matchAll(/border(?:-(?:top|right|bottom|left))?(?:-style)?\s*:\s*([^;]+)/gi)]
+        .some(m => !/^\s*(none|hidden|0(px)?)\s*(!\s*important)?\s*$/i.test(m[1]));
+      if (hasBorder) for (const s of sels(sel)) if (/^[\w-]*[.#][\w-]+$/.test(s)) { boxes.add(s); boxes.add(s.replace(/^[\w-]+/, '')); }
+    }
+    if (!boxes.size) return cssText;
+    const promote = (body, propRe) => body.replace(
+      new RegExp(`(^|;)(\\s*${propRe}\\s*:\\s*[^;!}]+?)\\s*(?=;|$)`, 'gi'), '$1$2 !important');
+    return cssText.replace(RULE, (match, sel, body) => {
+      if (/^\s*@/.test(sel)) return match;
+      const list = sels(sel);
+      let out = body;
+      if (list.every(s => boxes.has(s))) out = promote(out, '(?:padding|margin)(?:-(?:top|right|bottom|left))?');
+      if (list.every(s => s.split(/\s*[ >+~]\s*/).slice(0, -1).some(a => boxes.has(a)))) out = promote(out, 'text-indent');
+      return out === body ? match : `${sel}{${out}}`;
+    });
+  }
+
+  _keepBookAlignment(cssText) {
+    if (!/text-align/i.test(cssText)) return cssText;
+    return cssText.replace(/([^{}]*)\{([^{}]*)\}/g, (match, sel, body) => {
+      if (/^\s*@/.test(sel)) return match;
+      const m = /text-align\s*:\s*(center|right|end)\s*(!\s*important\s*)?(;|$)/i.exec(body);
+      if (!m || m[2]) return match;
+      let out = body.slice(0, m.index) + `text-align:${m[1]} !important${m[3]}` + body.slice(m.index + m[0].length);
+      if (/text-indent\s*:/i.test(out)) {
+        out = out.replace(/(text-indent\s*:\s*[^;!}]+?)\s*(;|$)/i, '$1 !important$2');
+      } else {
+        out = out.replace(/;?\s*$/, ';text-indent:0 !important;');
+      }
+      return `${sel}{${out}}`;
+    });
   }
 
   // Inlined CSS loses its own location, so a relative `@import "other.css"` inside it would
