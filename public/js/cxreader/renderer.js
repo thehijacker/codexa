@@ -251,16 +251,56 @@ export class ChapterRenderer {
       if (!blobUrl) continue;
       try {
         const cssText   = await fetch(blobUrl).then(r => r.text());
-        const rewritten = this._clampLargeMargins(this._rewriteCssUrls(cssText, absPath));
+        const rewritten = this._clampLargeMargins(await this._expandCss(cssText, absPath, new Set([absPath])));
         const style = doc.createElement('style');
         style.textContent = rewritten;
         link.replaceWith(style);
       } catch { link.remove(); }
     }
-    // Inline <style> blocks (no url()s to resolve, but can carry the same margin issue)
+    // Inline <style> blocks: same margin issue, and they may @import sheets too (resolved
+    // against the chapter, as the browser would).
     for (const styleEl of [...doc.querySelectorAll('style')]) {
-      styleEl.textContent = this._clampLargeMargins(styleEl.textContent);
+      let css = styleEl.textContent;
+      if (/@import/i.test(css)) {
+        try { css = await this._expandCss(css, chapterBase + '_inline.css', new Set()); } catch {}
+      }
+      styleEl.textContent = this._clampLargeMargins(css);
     }
+  }
+
+  // Inlined CSS loses its own location, so a relative `@import "other.css"` inside it would
+  // resolve against the blob: page and silently fail — books that keep all their rules in
+  // imported sheets (a stylesheet.css that only @imports default.css + necessary.css) then
+  // render with no publisher styling at all (#56). Replace each @import with the imported
+  // sheet's text, expanded recursively and with its url()s rewritten relative to its own path.
+  // `seen` guards against import cycles.
+  async _expandCss(cssText, cssAbsPath, seen) {
+    const cssBase = cssAbsPath.includes('/')
+      ? cssAbsPath.slice(0, cssAbsPath.lastIndexOf('/') + 1)
+      : '';
+    const re = /@import\s+(?:url\(\s*['"]?([^'")]+)['"]?\s*\)|['"]([^'"]+)['"])\s*([^;]*);/gi;
+    const parts = [];
+    let last = 0, m;
+    while ((m = re.exec(cssText))) {
+      parts.push(this._rewriteCssUrls(cssText.slice(last, m.index), cssAbsPath));
+      last = re.lastIndex;
+      const href = (m[1] || m[2]).trim();
+      if (/^(data:|blob:|https?:)/i.test(href)) { parts.push(m[0]); continue; }
+      const absPath = this._resolve(href, cssBase);
+      const blobUrl = this._blobFor(absPath);
+      if (!blobUrl || seen.has(absPath)) continue;
+      seen.add(absPath);
+      let imported;
+      try { imported = await fetch(blobUrl).then(r => r.text()); } catch { continue; }
+      // @charset is only valid at the very start of a sheet — drop it from inlined text.
+      imported = (await this._expandCss(imported, absPath, seen)).replace(/@charset\s+['"][^'"]*['"]\s*;/gi, '');
+      const media = m[3].trim();
+      // `@import "x.css" screen and (...)` → wrap in @media; layer()/supports() are rare
+      // in EPUBs and are dropped rather than mis-wrapped.
+      parts.push(media && !/^(layer|supports)\b/i.test(media) ? `@media ${media} {\n${imported}\n}` : imported);
+    }
+    parts.push(this._rewriteCssUrls(cssText.slice(last), cssAbsPath));
+    return parts.join('\n');
   }
 
   async _rewriteElements(doc, base) {
