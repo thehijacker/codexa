@@ -1522,6 +1522,11 @@ body > div, body > section, body > article {
 }
 /* Always enforce theme color on all text — overrides any per-element book CSS */
 body * { color: ${theme.text} !important; }
+/* …and drop book-defined background colours to match: text is forced to the theme colour, so
+   a book's own box fill (e.g. a white "letter" panel) would clash with the theme, and on dark
+   themes put light text on a light box (#56). Borders/shadows and background images are kept.
+   <mark> is exempt — all of Codexa's own highlights (annotations, search, press) are marks. */
+body *:not(mark) { background-color: transparent !important; }
 a, a * { color: ${theme.link} !important; }
 /* Zero-specificity fallback: prevents browser-default 1em paragraph margins when a book's
    chapter has no stylesheet (empty <head/>). :where() loses to any author rule, so any book
