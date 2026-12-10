@@ -1132,7 +1132,15 @@ function renderPagination() {
 // Auto-load: fetch the next page and append its cards (renderGrid only ever appends; loadBooks
 // is what clears the grid). Resolves true while there's yet another page; throws (after a
 // toast) so the loader pauses until its button is tapped.
-async function loadMoreBooks() {
+// Single-flight: the auto-loader and restoreBooks() can both ask for "the next page" at once,
+// and two overlapping calls would each fetch currentPage+1 and append that page twice.
+let moreInFlight = null;
+function loadMoreBooks() {
+  if (!moreInFlight) moreInFlight = fetchNextBooksPage().finally(() => { moreInFlight = null; });
+  return moreInFlight;
+}
+
+async function fetchNextBooksPage() {
   const source = SECTION_SOURCE[currentSection];
   if (source !== 'search' && !currentItem) return false;
   const gen = booksGen;
@@ -1177,8 +1185,33 @@ function saveResumeState() {
       page:    currentPage,
       sort:    currentSort,
       query:   searchInput?.value || '',
+      scroll:  CATALOG_SCROLLERS.map(sel => document.querySelector(sel)?.scrollTop || 0),
     }));
   } catch { /* storage full/unavailable — resume just won't happen, non-critical */ }
+}
+
+// Whichever of these actually scrolls depends on layout (desktop vs. mobile) — same list as
+// ui.js's scrollCatalogToTop(); saving all of them and restoring each is simpler than guessing.
+const CATALOG_SCROLLERS = ['html', '.app-body', '#panel-bookorbit', '#bookorbit-grid'];
+
+// Re-open the listing at the saved page. With "Load while scrolling" the grid held pages 0..N
+// appended together, and currentPage was N — often without the user scrolling at all, since on
+// a tall screen the auto-loader pulls extra pages in just to fill it. Loading only page N (as
+// this used to) dropped the first pages, i.e. the newest books under "last added". So rebuild
+// 0..N the same way the auto-loader did, then put the scroll position back.
+async function restoreBooks(state) {
+  const target = state.page || 0;
+  if (!autoLoadEnabled()) { await loadBooks(target); return; }
+  await loadBooks(0);
+  const gen = booksGen;
+  while (currentPage < target && gen === booksGen && !autoLoadEl.hidden) {
+    try { if (!(await loadMoreBooks())) break; } catch { break; }
+  }
+  if (gen !== booksGen || !Array.isArray(state.scroll)) return;
+  requestAnimationFrame(() => CATALOG_SCROLLERS.forEach((sel, i) => {
+    const el = document.querySelector(sel);
+    if (el && state.scroll[i]) el.scrollTop = state.scroll[i];
+  }));
 }
 
 async function restoreResumeState() {
@@ -1200,7 +1233,7 @@ async function restoreResumeState() {
 
   if (state.section === 'search') {
     searchInput.value = state.query || '';
-    if (searchInput.value) loadBooks(state.page || 0);
+    if (searchInput.value) await restoreBooks(state);
     return true;
   }
 
@@ -1210,12 +1243,12 @@ async function restoreResumeState() {
     sublistEl.querySelectorAll('.bookorbit-sublist-item').forEach(b => {
       b.classList.toggle('active', Number(b.dataset.id) === Number(state.itemId));
     });
-    loadBooks(state.page || 0);
     // Mirrors selectItem()'s closeDrawer() — we're restoring straight to an already-picked
     // item (returning from a peek in the reader), so the mobile drawer that init's openDrawer()
     // forces open by default should stay closed instead of re-covering the book grid we're
     // landing back on.
     closeDrawer();
+    await restoreBooks(state);
   }
   return true;
 }
