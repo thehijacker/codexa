@@ -45,6 +45,7 @@ process.on('unhandledRejection', (reason) => {
 });
 
 const app  = express();
+const { COVER_EXTENSIONS } = require('./utils/imageType');
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const { version } = require('../package.json');
@@ -220,8 +221,13 @@ app.use((req, res, next) => {
 // ── Static files ──────────────────────────────────────────────────────────────
 app.use(express.static(SERVE_DIR));
 // Expose extracted covers and user-uploaded fonts to the browser
-app.use('/covers',     express.static(path.join(DATA_DIR, 'covers')));
-app.use('/user-fonts', express.static(path.join(DATA_DIR, 'fonts')));
+// These files come from books and uploads, so one opened directly must not be able to run script
+// on our own origin (an EPUB picks its cover's extension — .svg and .html included). No effect
+// on normal use through <img> and @font-face.
+const inertFiles = { setHeaders: res => res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox") };
+app.use('/covers', (req, res, next) => (COVER_EXTENSIONS.has(path.extname(req.path).toLowerCase()) ? next() : res.status(404).end()));
+app.use('/covers',     express.static(path.join(DATA_DIR, 'covers'), inertFiles));
+app.use('/user-fonts', express.static(path.join(DATA_DIR, 'fonts'), inertFiles));
 
 // ── API routes ────────────────────────────────────────────────────────────────
 app.use('/api/auth',     authRoutes);

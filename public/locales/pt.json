@@ -731,6 +731,7 @@
   "error.server_not_found": "Servidor não encontrado.",
   "error.opds_auth_required": "Este catálogo requer início de sessão. Edite o servidor e introduza o utilizador e a palavra-passe fornecidos pelo site do catálogo.",
   "error.opds_bot_challenge": "Este catálogo está protegido por uma verificação anti-bots (Cloudflare) que só um navegador web consegue passar, por isso o Codexa não o consegue ler.",
+  "error.address_blocked": "Este endereço está numa rede privada e o Codexa não tem permissão para o abrir.",
   "error.opds_timeout": "O catálogo demorou demasiado a responder. Tente novamente mais tarde.",
   "error.shelf_name_required": "O nome da prateleira é obrigatório.",
   "error.shelf_not_found": "Prateleira não encontrada.",

@@ -4418,6 +4418,19 @@ async function renderDictSettings() {
   updateOrderBtnState();
 }
 
+// Dictionaries are shared by every account on the server and can be uploaded by any of them, so
+// their markup is untrusted: keep the formatting, drop whatever could run or load something.
+function cleanDefinitionHtml(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  doc.querySelectorAll('script, style, iframe, frame, object, embed, form, link, meta, base').forEach(el => el.remove());
+  doc.querySelectorAll('*').forEach(el => {
+    for (const attr of [...el.attributes]) {
+      if (/^on/i.test(attr.name) || /^\s*(javascript|data):/i.test(attr.value)) el.removeAttribute(attr.name);
+    }
+  });
+  return doc.body.innerHTML;
+}
+
 async function showDictPopup(word) {
   if (!word) return;
   if (!hasDictsEnabled()) return;
@@ -4501,17 +4514,14 @@ async function showDictPopup(word) {
       resultsEl.innerHTML = `<div class="dict-empty">${t('reader.dict_not_found', { word: esc(displayWord) })}</div>`;
     } else {
       resultsEl.innerHTML = data.results.map((r, i) => {
-        // HTML type: render as HTML but strip any <script>/<style> for safety.
+        // HTML type: render as HTML, minus anything active (see cleanDefinitionHtml).
         // Plain text type (m/g/others): escape and preserve newlines.
         // Also auto-detect HTML content: some dicts declare sametypesequence=m but
         // actually contain HTML/markup (common in community StarDict dictionaries).
         const looksLikeHtml = r.type !== 'h' && /<[a-zA-Z][^>]*>/.test(r.definition);
         let defHtml;
         if (r.type === 'h' || looksLikeHtml) {
-          const clean = r.definition
-            .replace(/<script[\s\S]*?<\/script>/gi, '')
-            .replace(/<style[\s\S]*?<\/style>/gi, '');
-          defHtml = `<div class="dict-result-def html-def">${clean}</div>`;
+          defHtml = `<div class="dict-result-def html-def">${cleanDefinitionHtml(r.definition)}</div>`;
         } else {
           defHtml = `<div class="dict-result-def">${esc(r.definition).replace(/\n/g, '<br>')}</div>`;
         }

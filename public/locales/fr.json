@@ -731,6 +731,7 @@
   "error.server_not_found": "Serveur introuvable.",
   "error.opds_auth_required": "Ce catalogue nécessite une connexion. Modifiez le serveur et saisissez le nom d'utilisateur et le mot de passe fournis par le site du catalogue.",
   "error.opds_bot_challenge": "Ce catalogue est protégé par une vérification anti-robots (Cloudflare) que seul un navigateur web peut passer, Codexa ne peut donc pas le lire.",
+  "error.address_blocked": "Cette adresse se trouve sur un réseau privé et Codexa n'est pas autorisé à l'ouvrir.",
   "error.opds_timeout": "Le catalogue a mis trop de temps à répondre. Réessayez plus tard.",
   "error.shelf_name_required": "Le nom de l'étagère est obligatoire.",
   "error.shelf_not_found": "Étagère introuvable.",

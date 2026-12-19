@@ -19,10 +19,12 @@ const express = require('express');
 const bcrypt  = require('bcrypt');
 const crypto  = require('crypto');
 const { getDb }             = require('../db');
-const { isRegistrationEnabled } = require('./auth');
+const rateLimit = require('express-rate-limit');
+const { isRegistrationEnabled, authLimiter } = require('./auth');
 const { authenticateToken } = require('../middleware/auth');
 const { maybeMarkBookFinished } = require('../utils/bookCompletion');
 const { describeKOSyncError } = require('../utils/kosyncError');
+const { configuredFetch } = require('../utils/safeFetch');
 const bookorbit             = require('../services/bookorbitSync');
 
 // ── Basic Auth helper ─────────────────────────────────────────────────────────
@@ -56,10 +58,24 @@ async function verifyBasicAuth(req) {
 // ── kosyncRouter — the public KOReader protocol endpoints ─────────────────────
 const kosyncRouter = express.Router();
 
+// These endpoints check the same password as the web login, so guessing has to be limited here
+// too. Only wrong passwords count — devices sync constantly — and per account as well as per IP,
+// so one e-reader with an old password doesn't stop the rest of the household from syncing.
+const syncAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `${req.ip}|${parseBasicAuth(req)?.username ?? ''}`,
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (_req, res) => res.statusCode !== 401,
+  message: { error: 'TOO_MANY_ATTEMPTS' },
+});
+
 // POST /users/create
 // KOReader registers a new account on this server.
 // Returns 409 if username taken (KOReader will then try /users/auth instead).
-kosyncRouter.post('/users/create', async (req, res) => {
+kosyncRouter.post('/users/create', authLimiter, async (req, res) => {
   const { username, password } = req.body || {};
   if (!username || !password) {
     return res.status(400).json({ error: 'MISSING_FIELD' });
@@ -97,7 +113,7 @@ kosyncRouter.post('/users/create', async (req, res) => {
 
 // GET /users/auth
 // KOReader verifies credentials via Basic Auth.
-kosyncRouter.get('/users/auth', async (req, res) => {
+kosyncRouter.get('/users/auth', syncAuthLimiter, async (req, res) => {
   const user = await verifyBasicAuth(req);
   if (!user) return res.status(401).json({ error: 'UNAUTHORIZED' });
   res.json({ authorized: 'OK', username: user.username });
@@ -106,7 +122,7 @@ kosyncRouter.get('/users/auth', async (req, res) => {
 // PUT /syncs/progress
 // KOReader pushes reading position: { document, progress, percentage, device, device_id }
 // "progress" contains the CFI string (or KOReader's own position format).
-kosyncRouter.put('/syncs/progress', async (req, res) => {
+kosyncRouter.put('/syncs/progress', syncAuthLimiter, async (req, res) => {
   const user = await verifyBasicAuth(req);
   if (!user) return res.status(401).json({ error: 'UNAUTHORIZED' });
   if (!isInternalEnabled(user.id)) return res.status(503).json({ error: 'DISABLED' });
@@ -141,7 +157,7 @@ kosyncRouter.put('/syncs/progress', async (req, res) => {
 
 // GET /syncs/progress/:document
 // KOReader pulls the latest reading position for a document.
-kosyncRouter.get('/syncs/progress/:document', async (req, res) => {
+kosyncRouter.get('/syncs/progress/:document', syncAuthLimiter, async (req, res) => {
   const user = await verifyBasicAuth(req);
   if (!user) return res.status(401).json({ error: 'UNAUTHORIZED' });
   if (!isInternalEnabled(user.id)) return res.status(503).json({ error: 'DISABLED' });
@@ -216,7 +232,7 @@ proxyRouter.get('/test', async (req, res) => {
 
   const url = `${s.kosync_url.replace(/\/$/, '')}/users/auth`;
   try {
-    const r = await fetch(url, {
+    const r = await configuredFetch(url, {
       headers: buildKoreaderHeaders(s.kosync_username, s.kosync_password_enc),
       signal:  AbortSignal.timeout(6000),
     });
@@ -247,7 +263,7 @@ proxyRouter.get('/remote/:document', async (req, res) => {
   const url = `${s.kosync_url.replace(/\/$/, '')}/syncs/progress/${encodeURIComponent(req.params.document)}`;
   console.log('[kosync] remote GET:', url);
   try {
-    const r = await fetch(url, {
+    const r = await configuredFetch(url, {
       headers: buildKoreaderHeaders(s.kosync_username, s.kosync_password_enc),
       signal:  AbortSignal.timeout(5000),
     });
@@ -280,7 +296,7 @@ proxyRouter.put('/remote/:document', async (req, res) => {
   const url = `${s.kosync_url.replace(/\/$/, '')}/syncs/progress`;
   console.log('[kosync] remote PUT:', url, JSON.stringify(req.body));
   try {
-    const r = await fetch(url, {
+    const r = await configuredFetch(url, {
       method:  'PUT',
       headers: buildKoreaderHeaders(s.kosync_username, s.kosync_password_enc),
       body:   JSON.stringify(req.body),

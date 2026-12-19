@@ -731,6 +731,7 @@
   "error.server_not_found": "Servidor no encontrado.",
   "error.opds_auth_required": "Este catálogo requiere iniciar sesión. Edita el servidor e introduce el usuario y la contraseña que te da el sitio del catálogo.",
   "error.opds_bot_challenge": "Este catálogo está protegido por una comprobación anti-bots (Cloudflare) que solo un navegador web puede superar, así que Codexa no puede leerlo.",
+  "error.address_blocked": "Esta dirección está en una red privada y Codexa no tiene permiso para abrirla.",
   "error.opds_timeout": "El catálogo tardó demasiado en responder. Inténtalo de nuevo más tarde.",
   "error.shelf_name_required": "El nombre del estante es obligatorio.",
   "error.shelf_not_found": "Estante no encontrado.",

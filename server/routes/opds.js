@@ -8,6 +8,8 @@ const crypto     = require('crypto');
 const { XMLParser } = require('fast-xml-parser');
 const { getDb }             = require('../db');
 const { authenticateToken } = require('../middleware/auth');
+const { safeFetch }         = require('../utils/safeFetch');
+const { sniffImageType }    = require('../utils/imageType');
 
 const router = express.Router();
 
@@ -21,27 +23,24 @@ router.get('/cover', (req, res) => {
   catch { return res.status(401).end(); }
 
   const coverUrl = String(req.query.url || '');
-  if (!coverUrl.startsWith('http')) return res.status(400).end();
+  if (!/^https?:\/\//i.test(coverUrl)) return res.status(400).end();
 
-  const servers = getServers(user.id);
-  const server  = getServerById(servers, req.query.server);
-  const fetchPromise = server
-    ? opdsFetch(server, coverUrl, { signal: AbortSignal.timeout(8000) })
-    : fetch(coverUrl, { signal: AbortSignal.timeout(8000) });
+  // Covers only ever belong to one of the user's own catalogs — without one this would be an
+  // open proxy for any URL.
+  const server = getServerById(getServers(user.id), req.query.server);
+  if (!server) return res.status(404).end();
 
-  fetchPromise
+  opdsFetch(server, coverUrl, { signal: AbortSignal.timeout(8000) })
     .then(async r => {
       if (!r.ok) return res.status(404).end();
-      const ct = r.headers.get('content-type') || '';
-      // Some servers return an HTML auth-redirect page with 200 OK — reject non-image responses
-      // so the browser reliably fires onerror and shows the placeholder instead of a blank box.
-      if (!ct.startsWith('image/') && !ct.startsWith('application/octet-stream') && ct !== '') {
-        return res.status(404).end();
-      }
-      const buf = await r.arrayBuffer();
-      res.set('Content-Type', ct || 'image/jpeg');
-      res.set('Cache-Control', 'public, max-age=3600');
-      res.send(Buffer.from(buf));
+      const buf  = Buffer.from(await r.arrayBuffer());
+      // Not an image (e.g. an HTML auth-redirect page sent with 200 OK): 404, so the browser
+      // reliably fires onerror and shows the placeholder instead of a blank box.
+      const type = sniffImageType(buf);
+      if (!type) return res.status(404).end();
+      res.set('Content-Type', type);
+      res.set('Cache-Control', 'private, max-age=3600');
+      res.send(buf);
     })
     .catch(() => res.status(404).end());
 });
@@ -392,14 +391,14 @@ async function opdsFetch(server, url, options = {}) {
   const key    = _digestCacheKey(server);
   const cached = server.username ? _digestCache.get(key) : null;
 
-  const doFetch = (authHeader) => fetch(url, {
+  const doFetch = (authHeader) => safeFetch(url, {
     ...options,
     headers: {
       'Accept': 'application/atom+xml, application/xml, application/json, */*',
       ...(options.headers || {}),
       ...(authHeader ? { Authorization: authHeader } : {}),
     },
-  });
+  }, server.url); // the user's own server may be on a private network; anything else may not
 
   if (cached) {
     cached.nc += 1;
@@ -447,11 +446,11 @@ async function fetchCoverToFile(coverUrl, server, coversDir, fileHash) {
   try {
     const r = await opdsFetch(server, coverUrl, { signal: AbortSignal.timeout(8000) });
     if (!r.ok) return '';
-    const ct = r.headers.get('content-type') || '';
-    if (!ct.startsWith('image/') && !ct.startsWith('application/octet-stream') && ct !== '') return '';
     const buf = Buffer.from(await r.arrayBuffer());
     if (buf.length < 100) return ''; // too small to be a real cover — likely an error page/pixel
-    const ext = ct.includes('png') ? '.png' : ct.includes('webp') ? '.webp' : '.jpg';
+    const type = sniffImageType(buf);
+    if (!type) return '';
+    const ext = type === 'image/jpeg' ? '.jpg' : `.${type.slice('image/'.length)}`;
     const filename = `${fileHash}${ext}`;
     require('fs').writeFileSync(require('path').join(coversDir, filename), buf);
     return filename;

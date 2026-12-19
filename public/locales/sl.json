@@ -731,6 +731,7 @@
   "error.server_not_found": "Strežnik ni najden.",
   "error.opds_auth_required": "Ta katalog zahteva prijavo. Uredite strežnik in vnesite uporabniško ime in geslo, ki ga dobite na strani kataloga.",
   "error.opds_bot_challenge": "Ta katalog je zaščiten s preverjanjem robotov (Cloudflare), ki ga lahko opravi le spletni brskalnik, zato ga Codexa ne more brati.",
+  "error.address_blocked": "Ta naslov je v zasebnem omrežju in Codexa ga ne sme odpreti.",
   "error.opds_timeout": "Katalog se ni odzval pravočasno. Poskusite znova pozneje.",
   "error.shelf_name_required": "Ime police je obvezno.",
   "error.shelf_not_found": "Polica ni najdena.",

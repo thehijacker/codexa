@@ -731,6 +731,7 @@
   "error.server_not_found": "未找到服务器。",
   "error.opds_auth_required": "此目录需要登录。请编辑服务器并输入目录网站提供的用户名和密码。",
   "error.opds_bot_challenge": "此目录受机器人验证（Cloudflare）保护，只有网页浏览器才能通过，因此 Codexa 无法读取。",
+  "error.address_blocked": "该地址位于私有网络中，Codexa 不允许打开。",
   "error.opds_timeout": "目录响应时间过长。请稍后再试。",
   "error.shelf_name_required": "需要书架名称。",
   "error.shelf_not_found": "未找到书架。",

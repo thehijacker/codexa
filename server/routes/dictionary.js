@@ -153,6 +153,11 @@ router.post('/', authenticateToken, uploadDict.array('dict', 10), (req, res) => 
         continue;
       }
       const baseName = path.basename(file.originalname, '.zip').replace(/[^\w.\-]/g, '_');
+      // A file called "...zip" leaves ".." here, which would unpack over the data folder itself.
+      if (/^\.*$/.test(baseName)) {
+        results.push({ file: file.originalname, error: 'invalid file name' });
+        continue;
+      }
       const destDir  = path.join(DICT_DIR, baseName);
       fs.mkdirSync(destDir, { recursive: true });
       zip.extractAllTo(destDir, true);

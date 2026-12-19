@@ -731,6 +731,7 @@
   "error.server_not_found": "Server nicht gefunden.",
   "error.opds_auth_required": "Dieser Katalog erfordert eine Anmeldung. Bearbeite den Server und gib den Benutzernamen und das Passwort ein, die du von der Katalogseite erhältst.",
   "error.opds_bot_challenge": "Dieser Katalog ist durch eine Bot-Prüfung (Cloudflare) geschützt, die nur ein Webbrowser bestehen kann, daher kann Codexa ihn nicht lesen.",
+  "error.address_blocked": "Diese Adresse liegt in einem privaten Netzwerk und darf von Codexa nicht geöffnet werden.",
   "error.opds_timeout": "Der Katalog hat zu lange nicht geantwortet. Versuche es später erneut.",
   "error.shelf_name_required": "Regalname ist erforderlich.",
   "error.shelf_not_found": "Regal nicht gefunden.",

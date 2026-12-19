@@ -23,6 +23,7 @@ const crypto = require('crypto');
 const { getDb } = require('../db');
 const { runWithUser } = require('../utils/logger');
 const { logCompletion } = require('../utils/completions');
+const { configuredFetch } = require('../utils/safeFetch');
 
 const TIMEOUT_MS = 15000;
 // Idle timeout for fetchAssetStream's book-file download only — a large comic/PDF can
@@ -137,7 +138,7 @@ function extractToken(setCookies, name) {
 async function login(userId, ctx) {
   let res;
   try {
-    res = await fetch(`${ctx.webBase}/auth/login`, {
+    res = await configuredFetch(`${ctx.webBase}/auth/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ username: ctx.username, password: ctx.password }),
@@ -167,7 +168,7 @@ async function refresh(userId, ctx) {
   if (!tok?.refresh) return login(userId, ctx);
   let res;
   try {
-    res = await fetch(`${ctx.webBase}/auth/refresh`, {
+    res = await configuredFetch(`${ctx.webBase}/auth/refresh`, {
       method: 'POST',
       headers: { cookie: `refresh_token=${encodeURIComponent(tok.refresh)}`, accept: 'application/json' },
       signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -197,7 +198,7 @@ async function api(userId, ctx, method, path, body, state = { refreshed: false, 
   await sleep(PACE_MS);
   let res;
   try {
-    res = await fetch(`${ctx.webBase}${path}`, {
+    res = await configuredFetch(`${ctx.webBase}${path}`, {
       method,
       headers: {
         authorization: `Bearer ${tok.access}`,
@@ -275,7 +276,7 @@ async function matchCheckHashes(ctx, hashes) {
       await sleep(PACE_MS);
       let res;
       try {
-        res = await fetch(`${ctx.koreaderBase}/plugin/match-check`, {
+        res = await configuredFetch(`${ctx.koreaderBase}/plugin/match-check`, {
           method: 'POST',
           headers,
           body: JSON.stringify({ deviceId: 'codexa-web', deviceModel: 'Codexa', pluginVersion: '1.0', hashes: batch }),
@@ -907,7 +908,7 @@ async function fetchAsset(userId, ctx, path) {
   }
   const doFetch = () => {
     const tok = tokens.get(userId);
-    return fetch(`${ctx.webBase}${path}`, {
+    return configuredFetch(`${ctx.webBase}${path}`, {
       headers: { authorization: `Bearer ${tok.access}` },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
@@ -959,7 +960,7 @@ async function fetchAssetStream(userId, ctx, path, onProgress, abandonSignal) {
   const doFetch = () => {
     const tok = tokens.get(userId);
     armIdleTimer();
-    return fetch(`${ctx.webBase}${path}`, {
+    return configuredFetch(`${ctx.webBase}${path}`, {
       headers: { authorization: `Bearer ${tok.access}` },
       signal: controller.signal,
     });

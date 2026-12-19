@@ -731,6 +731,7 @@
   "error.server_not_found": "Server non trovato.",
   "error.opds_auth_required": "Questo catalogo richiede l'accesso. Modifica il server e inserisci nome utente e password forniti dal sito del catalogo.",
   "error.opds_bot_challenge": "Questo catalogo è protetto da un controllo anti-bot (Cloudflare) che solo un browser web può superare, quindi Codexa non può leggerlo.",
+  "error.address_blocked": "Questo indirizzo si trova in una rete privata e Codexa non è autorizzato ad aprirlo.",
   "error.opds_timeout": "Il catalogo ha impiegato troppo tempo a rispondere. Riprova più tardi.",
   "error.shelf_name_required": "Il nome dello scaffale è obbligatorio.",
   "error.shelf_not_found": "Scaffale non trovato.",

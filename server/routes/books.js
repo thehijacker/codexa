@@ -3,6 +3,8 @@ const multer   = require('multer');
 const path     = require('path');
 const fs       = require('fs');
 const { getDb, DATA_DIR }              = require('../db');
+const { safeFetch }                    = require('../utils/safeFetch');
+const { sniffImageType }               = require('../utils/imageType');
 const { authenticateToken }            = require('../middleware/auth');
 const { computeFileHash, computeFileMd5, extractEpubMetadata, extractCbzMetadata } = require('../utils/epub');
 const { isCbrBuffer, convertCbrToCbz } = require('../utils/cbr');
@@ -396,7 +398,7 @@ router.patch('/:id/file', async (req, res) => {
         const creds = Buffer.from(`${server.username}:${server.password || ''}`).toString('base64');
         headers['Authorization'] = `Basic ${creds}`;
       }
-      const r = await fetch(href, { headers, signal: AbortSignal.timeout(120000) });
+      const r = await safeFetch(href, { headers, signal: AbortSignal.timeout(120000) }, server.url);
       if (!r.ok) return res.status(502).json({ error: `error.opds_download_failed_${r.status}` });
       const ct = r.headers.get('content-type') || '';
       if (!ct.includes('epub') && !ct.includes('octet-stream') && !ct.includes('pdf')) {
@@ -570,7 +572,9 @@ router.get('/bookorbit-cover/:boBookId', async (req, res) => {
   try {
     const asset = await bookorbit.getCover(req.user.id, req.params.boBookId);
     if (!asset.ok) return res.status(404).end();
-    res.set('Content-Type', asset.contentType);
+    const type = sniffImageType(asset.buffer);
+    if (!type) return res.status(404).end();
+    res.set('Content-Type', type);
     res.set('Cache-Control', 'private, max-age=3600');
     res.send(asset.buffer);
   } catch {

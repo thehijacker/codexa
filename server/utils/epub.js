@@ -4,6 +4,7 @@
  */
 
 const AdmZip      = require('adm-zip');
+const { coverExtension } = require('./imageType');
 const { XMLParser } = require('fast-xml-parser');
 const path        = require('path');
 const fs          = require('fs');
@@ -276,10 +277,13 @@ function extractEpubMetadata(epubPath, coversDir, fileHash) {
                       || zip.getEntry(zipCoverPath.replace(/\//g, '\\'));
 
       if (coverEntry) {
-        const ext          = path.extname(coverHref).toLowerCase() || '.jpg';
-        const coverFilename = `${fileHash}${ext}`;
-        fs.writeFileSync(path.join(coversDir, coverFilename), coverEntry.getData());
-        result.cover_path = coverFilename;
+        const data = coverEntry.getData();
+        const ext  = coverExtension(coverHref, data);
+        if (ext) {
+          const coverFilename = `${fileHash}${ext}`;
+          fs.writeFileSync(path.join(coversDir, coverFilename), data);
+          result.cover_path = coverFilename;
+        }
       }
     }
   } catch (err) {

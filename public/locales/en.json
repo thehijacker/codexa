@@ -731,6 +731,7 @@
   "error.server_not_found": "Server not found.",
   "error.opds_auth_required": "This catalog needs a login. Edit the server and enter the username and password the catalog's site gives you.",
   "error.opds_bot_challenge": "This catalog is behind a bot check (Cloudflare) that only a web browser can pass, so Codexa can't read it.",
+  "error.address_blocked": "This address is on a private network and Codexa isn't allowed to open it.",
   "error.opds_timeout": "The catalog took too long to answer. Try again later.",
   "error.shelf_name_required": "Shelf name is required.",
   "error.shelf_not_found": "Shelf not found.",
