@@ -130,7 +130,7 @@
         <div class="library-toolbar-controls flex gap-1 flex-wrap">
           <div class="search-wrap">
             <img src="/images/search.svg" class="nav-icon nav-icon-search search-icon" alt="">
-            <input type="search" id="search-input" data-i18n-placeholder="library.search_placeholder" placeholder="Iskanje…" />
+            <input type="search" id="search-input" autocomplete="off" data-i18n-placeholder="library.search_placeholder" placeholder="Iskanje…" />
           </div>
           <div class="sort-menu-wrap">
             <select id="sort-select" class="sort-select hidden" aria-hidden="true" tabindex="-1">
@@ -296,7 +296,8 @@
         <div style="font-size:.875rem;font-weight:600;margin-bottom:.75rem" data-i18n="settings.change_pw_title">Sprememba gesla</div>
         <div class="form-group" id="pw-current-group">
           <label for="pw-current" data-i18n="settings.change_pw_current">Trenutno geslo</label>
-          <input type="password" id="pw-current" autocomplete="current-password" />
+          <!-- Not "current-password": Chrome would fill it on page load and put the username in the library search box. -->
+          <input type="password" id="pw-current" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" />
         </div>
         <div class="form-group">
           <label for="pw-new" data-i18n="settings.change_pw_new">Novo geslo</label>
@@ -547,7 +548,7 @@
             </div>
           </div>
           <div class="opds-search-row">
-            <input type="search" id="catalog-search" data-i18n-placeholder="opds.search_ph" placeholder="Iščite po katalogu…" />
+            <input type="search" id="catalog-search" autocomplete="off" data-i18n-placeholder="opds.search_ph" placeholder="Iščite po katalogu…" />
             <button id="btn-catalog-search" class="btn btn-primary btn-sm" data-i18n="opds.btn_search">Išči</button>
           </div>
           <div id="catalog-loading" hidden>
@@ -626,7 +627,7 @@
             </div>
           </div>
           <div class="opds-search-row" id="bookorbit-search-row" hidden>
-            <input type="search" id="bookorbit-search-input" data-i18n-placeholder="bookorbit.search_ph" placeholder="Search title or author…" />
+            <input type="search" id="bookorbit-search-input" autocomplete="off" data-i18n-placeholder="bookorbit.search_ph" placeholder="Search title or author…" />
             <button id="btn-bookorbit-search" class="btn btn-primary btn-sm" data-i18n="opds.btn_search">Išči</button>
           </div>
           <div id="bookorbit-loading" hidden>
