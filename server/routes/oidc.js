@@ -103,7 +103,7 @@ router.get('/:provider/callback', authLimiter, async (req, res) => {
       // than silently spawning a duplicate account every time.
       const linkable = findLinkableAccountByEmail(db, claims);
       if (linkable) {
-        db.prepare('UPDATE users SET oidc_provider = ?, oidc_sub = ? WHERE id = ?')
+        db.prepare('UPDATE users SET oidc_provider = ?, oidc_sub = ?, password_set = 1 WHERE id = ?')
           .run(key, claims.sub, linkable.id);
         user = linkable;
       }
@@ -123,7 +123,7 @@ router.get('/:provider/callback', authLimiter, async (req, res) => {
       const email = normalizeEmail(claims.email).slice(0, 255) || null;
       const placeholderHash = await bcrypt.hash(crypto.randomUUID(), SALT_ROUNDS);
       const result = db.prepare(
-        'INSERT INTO users (username, name, password_hash, oidc_provider, oidc_sub, email) VALUES (?, ?, ?, ?, ?, ?)'
+        'INSERT INTO users (username, name, password_hash, oidc_provider, oidc_sub, email, password_set) VALUES (?, ?, ?, ?, ?, ?, 0)'
       ).run(username, name, placeholderHash, key, claims.sub, email);
       db.prepare('INSERT INTO user_settings (user_id) VALUES (?)').run(result.lastInsertRowid);
       user = { id: result.lastInsertRowid, username, name };

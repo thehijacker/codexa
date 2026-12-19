@@ -294,6 +294,10 @@
         <hr class="section-divider" style="margin-top:1.25rem">
 
         <div style="font-size:.875rem;font-weight:600;margin-bottom:.75rem" data-i18n="settings.change_pw_title">Sprememba gesla</div>
+        <div class="form-group" id="pw-current-group">
+          <label for="pw-current" data-i18n="settings.change_pw_current">Trenutno geslo</label>
+          <input type="password" id="pw-current" autocomplete="current-password" />
+        </div>
         <div class="form-group">
           <label for="pw-new" data-i18n="settings.change_pw_new">Novo geslo</label>
           <input type="password" id="pw-new" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" />
@@ -302,6 +306,7 @@
           <label for="pw-confirm" data-i18n="settings.change_pw_confirm">Potrdi geslo</label>
           <input type="password" id="pw-confirm" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" />
         </div>
+        <div class="setting-toggle-hint" style="margin-bottom:.75rem" data-i18n="settings.change_pw_hint">Po spremembi gesla boste odjavljeni na vseh drugih napravah.</div>
         <div class="card-actions">
           <button id="btn-change-pw" class="btn btn-primary btn-sm" data-i18n="settings.change_pw_btn">Spremeni geslo</button>
         </div>

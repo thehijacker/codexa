@@ -3,11 +3,10 @@
 // Supports OPDS 1.x (Atom/XML) and OPDS 2.x (JSON).
 
 const express    = require('express');
-const jwt        = require('jsonwebtoken');
 const crypto     = require('crypto');
 const { XMLParser } = require('fast-xml-parser');
 const { getDb }             = require('../db');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, verifyLoginToken } = require('../middleware/auth');
 const { safeFetch }         = require('../utils/safeFetch');
 const { sniffImageType }    = require('../utils/imageType');
 
@@ -19,7 +18,7 @@ router.get('/cover', (req, res) => {
   const token = req.query.token || '';
   if (!token) return res.status(401).end();
   let user;
-  try { user = jwt.verify(token, process.env.JWT_SECRET); }
+  try { user = verifyLoginToken(token); }
   catch { return res.status(401).end(); }
 
   const coverUrl = String(req.query.url || '');
@@ -52,7 +51,7 @@ router.get('/sync-sse', async (req, res) => {
   const token = req.query.token || '';
   if (!token) return res.status(401).end();
   let user;
-  try { user = jwt.verify(token, process.env.JWT_SECRET); }
+  try { user = verifyLoginToken(token); }
   catch { return res.status(401).end(); }
 
   res.set({

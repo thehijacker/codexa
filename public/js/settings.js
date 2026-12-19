@@ -1,4 +1,4 @@
-import { apiFetch, apiUpload } from './api.js';
+import { apiFetch, apiUpload, setToken } from './api.js';
 import { toast, confirmDialog, setButtonLoading, showProgressToast } from './ui.js';
 import { t } from './i18n.js';
 import { showPanel } from './router.js';
@@ -814,8 +814,10 @@ const btnSaveEmail = document.getElementById('btn-save-email');
 async function loadAccountEmail() {
   if (!accountEmail) return;
   try {
-    const { user } = await apiFetch('/auth/me');
+    const { user, needsCurrentPassword } = await apiFetch('/auth/me');
     accountEmail.value = user.email || '';
+    // Accounts created via SSO have no password yet, so there is none to ask for.
+    document.getElementById('pw-current-group').hidden = needsCurrentPassword === false;
   } catch (_) { /* ignore — leave blank */ }
 }
 
@@ -863,13 +865,20 @@ btnSaveProgressThresholds?.addEventListener('click', async () => {
 // ── Change password ───────────────────────────────────────────────────────────
 const btnChangePw = document.getElementById('btn-change-pw');
 btnChangePw?.addEventListener('click', async () => {
+  const current = document.getElementById('pw-current').value;
   const pw1 = document.getElementById('pw-new').value;
   const pw2 = document.getElementById('pw-confirm').value;
   if (pw1.length < 8) { toast.error(t('settings.change_pw_short')); return; }
   if (pw1 !== pw2)    { toast.error(t('settings.change_pw_mismatch')); return; }
   setButtonLoading(btnChangePw, true, t('settings.btn_saving'));
   try {
-    await apiFetch('/auth/password', { method: 'PUT', body: JSON.stringify({ password: pw1, password2: pw2 }) });
+    const { token } = await apiFetch('/auth/password', {
+      method: 'PUT',
+      body: JSON.stringify({ currentPassword: current, password: pw1, password2: pw2 }),
+    });
+    setToken(token); // the old one stops working, here and on every other device
+    document.getElementById('pw-current').value = '';
+    document.getElementById('pw-current-group').hidden = false;
     document.getElementById('pw-new').value     = '';
     document.getElementById('pw-confirm').value = '';
     toast.success(t('settings.change_pw_success'));

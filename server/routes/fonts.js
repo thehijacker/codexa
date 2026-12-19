@@ -3,7 +3,7 @@ const path    = require('path');
 const fs      = require('fs');
 const multer  = require('multer');
 const { DATA_DIR }          = require('../db');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, requireAdmin } = require('../middleware/auth');
 
 const router    = express.Router();
 const FONTS_DIR = path.join(DATA_DIR, 'fonts');
@@ -33,8 +33,9 @@ router.get('/', (_req, res) => {
   }
 });
 
+// Fonts are shared by all users, so only the admin may change them.
 // POST /api/fonts — upload one or many font files
-router.post('/', upload.array('fonts', 50), (req, res) => {
+router.post('/', requireAdmin, upload.array('fonts', 50), (req, res) => {
   if (!fs.existsSync(FONTS_DIR)) fs.mkdirSync(FONTS_DIR, { recursive: true });
   const saved = [];
   for (const file of req.files) {
@@ -47,7 +48,7 @@ router.post('/', upload.array('fonts', 50), (req, res) => {
 });
 
 // DELETE /api/fonts/:filename
-router.delete('/:filename', (req, res) => {
+router.delete('/:filename', requireAdmin, (req, res) => {
   const safeName = path.basename(req.params.filename);
   const target   = path.resolve(FONTS_DIR, safeName);
   if (!target.startsWith(path.resolve(FONTS_DIR) + path.sep)) {

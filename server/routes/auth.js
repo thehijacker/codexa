@@ -7,7 +7,7 @@ const fs         = require('fs');
 const rateLimit  = require('express-rate-limit');
 const { getDb, DATA_DIR } = require('../db');
 const { removeCoverIfUnused } = require('../utils/covers');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, isAdmin } = require('../middleware/auth');
 
 const BOOKS_DIR  = path.join(DATA_DIR, 'books');
 
@@ -20,6 +20,17 @@ const authLimiter = rateLimit({
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
+  message: { error: 'error.too_many_attempts' },
+});
+
+// Guessing the current password from an already signed-in device. Per account, failures only.
+const passwordChangeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `user:${req.user.id}`,
   message: { error: 'error.too_many_attempts' },
 });
 
@@ -50,8 +61,9 @@ function findActiveInvitation(db, token) {
 }
 
 function signToken(user) {
+  const { token_version } = getDb().prepare('SELECT token_version FROM users WHERE id = ?').get(user.id);
   return jwt.sign(
-    { id: user.id, username: user.username },
+    { id: user.id, username: user.username, tv: token_version },
     process.env.JWT_SECRET,
     { expiresIn: '1y' }
   );
@@ -61,10 +73,11 @@ function safeUser(user) {
   return { id: user.id, username: user.username, name: user.name || '', email: user.email || '' };
 }
 
-function isAdmin(userId) {
-  const db  = getDb();
-  const row = db.prepare('SELECT id FROM users ORDER BY id ASC LIMIT 1').get();
-  return row && row.id === userId;
+// Accounts created via OIDC start with a random password nobody knows, so their first real one is
+// set without asking for it. For OIDC accounts older than password_set that can't be told apart
+// from a linked local account, so those aren't asked until they sign in with or set a password.
+function needsCurrentPassword(user) {
+  return user.password_set === 1 || (user.password_set == null && !user.oidc_provider);
 }
 
 function isRegistrationEnabled(db) {
@@ -162,6 +175,7 @@ router.post('/login', authLimiter, async (req, res) => {
     if (!user || !valid) {
       return res.status(401).json({ error: 'error.wrong_credentials' });
     }
+    if (user.password_set !== 1) db.prepare('UPDATE users SET password_set = 1 WHERE id = ?').run(user.id);
     res.json({ token: signToken(user), user: safeUser(user) });
   } catch (err) {
     console.error('[auth] login error:', err.message);
@@ -171,9 +185,9 @@ router.post('/login', authLimiter, async (req, res) => {
 
 router.get('/me', authenticateToken, (req, res) => {
   const db   = getDb();
-  const user = db.prepare('SELECT id, username, name, email FROM users WHERE id = ?').get(req.user.id);
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
   if (!user) return res.status(404).json({ error: 'User not found' });
-  res.json({ user: safeUser(user), isAdmin: isAdmin(req.user.id) });
+  res.json({ user: safeUser(user), isAdmin: isAdmin(req.user.id), needsCurrentPassword: needsCurrentPassword(user) });
 });
 
 router.put('/admin/registration', authenticateToken, (req, res) => {
@@ -223,19 +237,29 @@ router.delete('/admin/invitations/:id', authenticateToken, (req, res) => {
 });
 
 // ── Change own password ───────────────────────────────────────────────────────
-router.put('/password', authenticateToken, async (req, res) => {
+// Signs out every other device; this one continues with the token in the response.
+router.put('/password', authenticateToken, passwordChangeLimiter, async (req, res) => {
   try {
-    const { password, password2 } = req.body;
+    const { currentPassword, password, password2 } = req.body;
     if (typeof password !== 'string' || password.length < 8) {
       return res.status(400).json({ error: 'error.password_too_short' });
     }
     if (password !== password2) {
       return res.status(400).json({ error: 'error.password_mismatch' });
     }
-    const hash = await bcrypt.hash(password, SALT_ROUNDS);
     const db   = getDb();
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, req.user.id);
-    res.json({ ok: true });
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    // 403, not 401: the client treats 401 as an expired session and signs out.
+    if (needsCurrentPassword(user) && !(await bcrypt.compare(String(currentPassword || ''), user.password_hash))) {
+      return res.status(403).json({ error: 'error.current_password_wrong' });
+    }
+    const hash = await bcrypt.hash(password, SALT_ROUNDS);
+    // Only if nothing changed the password while we were hashing.
+    const changed = db.prepare(
+      'UPDATE users SET password_hash = ?, password_set = 1, token_version = token_version + 1 WHERE id = ? AND token_version = ?'
+    ).run(hash, user.id, user.token_version);
+    if (!changed.changes) return res.status(409).json({ error: 'error.password_change_failed' });
+    res.json({ ok: true, token: signToken(user) });
   } catch (err) {
     console.error('[auth] change password error:', err.message);
     res.status(500).json({ error: 'error.password_change_failed' });

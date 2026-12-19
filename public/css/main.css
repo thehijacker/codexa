@@ -308,6 +308,7 @@ html[data-lib-theme="eink"] #info-modal-reset-progress,
 
 /* ── Form elements ──────────────────────────────────────────────────────────── */
 .form-group { display: flex; flex-direction: column; gap: .4rem; }
+.form-group[hidden] { display: none; }
 .form-group label { font-size: .85rem; color: var(--color-text-muted); font-weight: 600; }
 
 .settings-pct-input { display: flex; align-items: center; gap: .5rem; max-width: 8rem; }

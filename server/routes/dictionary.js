@@ -5,7 +5,7 @@ const path      = require('path');
 const multer    = require('multer');
 const AdmZip    = require('adm-zip');
 const { DATA_DIR } = require('../db');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, requireAdmin } = require('../middleware/auth');
 const StarDict  = require('../utils/stardict');
 
 const TMP_DIR = path.join(DATA_DIR, 'tmp');
@@ -140,7 +140,7 @@ const uploadDict = multer({
 });
 
 // ── POST /api/dictionary — upload one or many StarDict ZIP archives ────────────
-router.post('/', authenticateToken, uploadDict.array('dict', 10), (req, res) => {
+router.post('/', authenticateToken, requireAdmin, uploadDict.array('dict', 10), (req, res) => {
   ensureDictDir();
   const results = [];
   for (const file of req.files) {
@@ -176,7 +176,7 @@ router.post('/', authenticateToken, uploadDict.array('dict', 10), (req, res) => 
 // "<subdirectory>/<basename>" (see findAllIfo), not a real path on disk. A StarDict
 // dictionary is several sibling files sharing that basename (.ifo/.idx/.dict[.dz]/.syn)
 // inside the subdirectory, so removing `id` itself as a single file/directory always 404'd.
-router.delete('/*', authenticateToken, (req, res) => {
+router.delete('/*', authenticateToken, requireAdmin, (req, res) => {
   const id       = req.params[0];
   const resolved = path.resolve(DICT_DIR, id);
   if (!resolved.startsWith(path.resolve(DICT_DIR) + path.sep)) {
@@ -208,7 +208,7 @@ router.delete('/*', authenticateToken, (req, res) => {
 // Returns the new id, since renaming/moving inherently changes it.
 const LANG_CODE_RE = /^[a-z]{2,3}$/i;
 
-router.put('/*', authenticateToken, (req, res) => {
+router.put('/*', authenticateToken, requireAdmin, (req, res) => {
   const id       = req.params[0];
   const resolved = path.resolve(DICT_DIR, id);
   if (!resolved.startsWith(path.resolve(DICT_DIR) + path.sep)) {

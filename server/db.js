@@ -371,6 +371,12 @@ function initDb() {
     // syncBookState tell "the user CLEARED the status" (push 'unread') from "the status was never
     // set locally" (leave BookOrbit's alone) — see the empty-status branch there.
     [`ALTER TABLE bookorbit_sync_state ADD COLUMN pushed_status TEXT DEFAULT NULL`, 'bookorbit_sync_state.pushed_status'],
+    // Carried in every login token and bumped on password change, which signs out all other
+    // devices. Tokens issued before this column existed carry none and count as 0.
+    [`ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0`, 'users.token_version'],
+    // 1 = the user knows this account's password, 0 = account created via OIDC with a random one,
+    // NULL = not recorded (accounts older than this column). See needsCurrentPassword() in auth.js.
+    [`ALTER TABLE users ADD COLUMN password_set INTEGER DEFAULT NULL`, 'users.password_set'],
   ];
   for (const [sql, label] of migrations) {
     try {
