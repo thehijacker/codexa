@@ -67,7 +67,9 @@ function cardsHtml(d) {
     [t('bookorbit_dash.act_today'),      fmtDur(s.todaySeconds)],
     [t('bookorbit_dash.act_week'),       `${fmtDur(s.lastSevenDays)}${deltaHtml(s.lastSevenDays, s.previousSevenDays)}`],
     [t('bookorbit_dash.act_year_books'), String(s.completedBooksYtd)],
-    [t('bookorbit_dash.act_median'),     d.medianSessionSeconds != null ? fmtDur(d.medianSessionSeconds) : '–'],
+    d.typicalSessionSeconds != null
+      ? [t('bookorbit_dash.act_typical'), fmtDur(d.typicalSessionSeconds)]
+      : [t('bookorbit_dash.act_median'), d.medianSessionSeconds != null ? fmtDur(d.medianSessionSeconds) : '–'],
     [t('bookorbit_dash.act_fav_day'),    fav != null ? weekdayName(fav) : '–'],
     [t('bookorbit_dash.act_peak_hour'),  d.rhythm.peakHour != null ? `${String(d.rhythm.peakHour).padStart(2, '0')}:00` : '–'],
   ];

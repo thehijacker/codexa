@@ -6,7 +6,13 @@
 // from those instead. Output shapes match what the old trimActivity/trimCalendar/day routes
 // returned, so the client is unchanged.
 //
-// Differences from BookOrbit's own activity-overview, all minor:
+// Two generations of those open routes exist. Newer servers have the "My Reading" set (reading-year,
+// reading-calendar, reading-day, reading-rhythm, finished-books, session-length) and dropped the
+// older per-chart ones (daily-reading, peak-hours, ...), which then answer 404. Each fetcher tries
+// the new set first and falls back to the old one ("legacy" below) when it isn't there.
+//
+// Differences from BookOrbit's own activity-overview with the new set: the session length is
+// BookOrbit's time-weighted "typical" one instead of a median. With the legacy set:
 //  - day totals come from BookOrbit's daily reading stats, which don't split out audiobook/TTS time;
 //  - the median session only counts sessions that moved progress forward (reading-pace's filter).
 
@@ -74,9 +80,10 @@ const isListening = (sessionType) => sessionType === 'tts' || sessionType === 'l
 // ── pure builders (unit-tested) ──────────────────────────────────────────────
 
 // dailyRows: /user-statistics/daily-reading rows ({ day, readingSeconds, eventsCount }), local days.
-function buildCalendar(dailyRows, year, today) {
+// knownYears: years with reading, when the server lists them itself (the rows may cover one year only).
+function buildCalendar(dailyRows, year, today, knownYears = []) {
   const byDay = new Map((dailyRows || []).map(r => [r.day, r]));
-  const years = new Set([Number(today.slice(0, 4))]);
+  const years = new Set([Number(today.slice(0, 4)), ...knownYears.map(Number)]);
   for (const r of dailyRows || []) if (Number(r.readingSeconds) > 0) years.add(Number(String(r.day).slice(0, 4)));
   return {
     year,
@@ -88,7 +95,7 @@ function buildCalendar(dailyRows, year, today) {
   };
 }
 
-function buildOverview({ tz, today, dailyRows, peakHours, sources, completion, pace, readingGoal, readingStreak }) {
+function buildOverview({ tz, today, dailyRows, peakHours, sources, completion, pace, readingGoal, readingStreak, typicalSessionSeconds = null, availableYears }) {
   const year = Number(today.slice(0, 4));
   const byDay = new Map((dailyRows || []).map(r => [r.day, Number(r.readingSeconds) || 0]));
   const allDays = dayRange(addDays(today, -364), today).map(day => ({ day, readingSeconds: byDay.get(day) || 0 }));
@@ -147,7 +154,8 @@ function buildOverview({ tz, today, dailyRows, peakHours, sources, completion, p
     sources: (sources?.slices || []).map(x => ({ bucket: x.bucket, totalSeconds: Number(x.readingSeconds ?? x.totalSeconds) || 0 })).filter(x => x.totalSeconds > 0),
     completion: { months },
     medianSessionSeconds: median((Array.isArray(pace) ? pace : []).map(p => Number(p.durationSeconds))),
-    calendar: buildCalendar(dailyRows, year, today),
+    typicalSessionSeconds,
+    calendar: buildCalendar(dailyRows, year, today, availableYears),
   };
 }
 
@@ -187,7 +195,91 @@ function buildDay(day, dayStart, dayEnd, timelineItems, details) {
   return { readingSeconds: sessions.reduce((a, x) => a + x.durationOnDaySeconds, 0), sessions };
 }
 
+// ── "My Reading" routes → the builders' inputs (pure, unit-tested) ───────────
+
+// BookOrbit's own grouping (toReadingSessionSourceBucket): web, manual and unknown are "bookorbit".
+const SOURCE_BUCKETS = new Set(['ios', 'watchos', 'android', 'koreader', 'kobo']);
+const bucketOf = (device) => (SOURCE_BUCKETS.has(device) ? device : 'bookorbit');
+
+const calendarRows = (cal) => (cal?.days || []).map(d => ({ day: d.day, readingSeconds: d.readingSeconds, eventsCount: d.sessionsCount }));
+
+// recent: the last 12 months; thisYear: reading-year for the current year.
+function fromMyReading({ recent, thisYear, rhythm, finished, sessionLength }) {
+  const hours = new Map();
+  for (const c of rhythm?.cells || []) hours.set(c.hour, (hours.get(c.hour) || 0) + (Number(c.readingSeconds) || 0));
+  const sources = new Map();
+  for (const p of recent.parts || []) {
+    if (p.medium === 'listening') continue;
+    const b = bucketOf(p.device);
+    sources.set(b, (sources.get(b) || 0) + (Number(p.seconds) || 0));
+  }
+  return {
+    tz:             recent.period.timezone,
+    today:          recent.period.today,
+    dailyRows:      calendarRows(recent),
+    peakHours:      [...hours].map(([hour, readingSeconds]) => ({ hour, readingSeconds })),
+    sources:        { slices: [...sources].map(([bucket, readingSeconds]) => ({ bucket, readingSeconds })) },
+    completion:     finished?.months || [],
+    pace:           [],
+    readingGoal:    thisYear,
+    readingStreak:  thisYear,
+    typicalSessionSeconds: sessionLength?.typicalSeconds ?? null,
+    availableYears: thisYear?.availableYears || [],
+  };
+}
+
+function fromReadingDay(data) {
+  return {
+    readingSeconds: Number(data.readingSeconds) || 0,
+    sessions: (data.sessions || []).filter(s => s.medium !== 'listening').map(s => ({
+      bookId:               s.bookId,
+      bookTitle:            s.bookTitle || null,
+      startedAt:            s.startedAt,
+      endedAt:              s.endedAt,
+      durationOnDaySeconds: Number(s.secondsOnDay) || 0,
+      progressDelta:        s.progressDelta ?? null,
+      sourceBucket:         bucketOf(s.device),
+    })),
+  };
+}
+
 // ── fetchers (talk to BookOrbit through bookorbitSync.api) ───────────────────
+
+// One of the new routes; null means this server doesn't have them.
+async function myReading(api, userId, ctx, path) {
+  const r = await api(userId, ctx, 'GET', `/user-statistics/${path}`);
+  if (r.status === 404) return null;
+  if (!r.ok || !r.data) throw new Error(`${path} HTTP ${r.status}`);
+  return r.data;
+}
+
+async function fetchOverview(api, userId, ctx) {
+  const recent = await myReading(api, userId, ctx, 'reading-calendar?period=last-12-months');
+  if (!recent) return legacyOverview(api, userId, ctx);
+  // The rest only fills single cards, so one failing shouldn't take the whole tab down.
+  const get = (path) => myReading(api, userId, ctx, path).catch(() => null);
+  const [thisYear, rhythm, finished, sessionLength] = await Promise.all([
+    get('reading-year'),
+    get('reading-rhythm?period=last-12-months'),
+    get('finished-books'),
+    get('session-length?period=last-12-months'),
+  ]);
+  return buildOverview(fromMyReading({ recent, thisYear, rhythm, finished, sessionLength }));
+}
+
+async function fetchCalendar(api, userId, ctx, year) {
+  const cal = await myReading(api, userId, ctx, `reading-calendar?period=${year}`);
+  if (!cal) return legacyCalendar(api, userId, ctx, year);
+  const thisYear = await myReading(api, userId, ctx, 'reading-year').catch(() => null);
+  return buildCalendar(calendarRows(cal), year, cal.period.today, thisYear?.availableYears || []);
+}
+
+async function fetchDay(api, userId, ctx, day) {
+  const data = await myReading(api, userId, ctx, `reading-day/${day}`);
+  return data ? fromReadingDay(data) : legacyDay(api, userId, ctx, day);
+}
+
+// ── legacy fetchers (BookOrbit versions without the routes above) ────────────
 
 const tzCache = new Map(); // userId -> { at, tz }
 const TZ_TTL_MS = 10 * 60 * 1000;
@@ -208,7 +300,7 @@ async function fetchDailyRows(api, userId, ctx, days) {
   return r.data;
 }
 
-async function fetchOverview(api, userId, ctx) {
+async function legacyOverview(api, userId, ctx) {
   const tz = await userTimezone(api, userId, ctx);
   const today = dayInTz(new Date(), tz);
   const get = (p) => api(userId, ctx, 'GET', p);
@@ -235,7 +327,7 @@ async function fetchOverview(api, userId, ctx) {
   });
 }
 
-async function fetchCalendar(api, userId, ctx, year) {
+async function legacyCalendar(api, userId, ctx, year) {
   const tz = await userTimezone(api, userId, ctx);
   const today = dayInTz(new Date(), tz);
   return buildCalendar(await fetchDailyRows(api, userId, ctx, MAX_DAYS), year, today);
@@ -245,7 +337,7 @@ async function fetchCalendar(api, userId, ctx, year) {
 // session list (date-bounded to the day) for the progress delta and session type.
 const DETAIL_PAGE_SIZE = 100, DETAIL_MAX_PAGES = 5;
 
-async function fetchDay(api, userId, ctx, day) {
+async function legacyDay(api, userId, ctx, day) {
   const tz = await userTimezone(api, userId, ctx);
   const dayStart = zonedMidnight(day, tz);
   const dayEnd = zonedMidnight(addDays(day, 1), tz);
@@ -281,5 +373,5 @@ async function fetchDay(api, userId, ctx, day) {
 module.exports = {
   fetchOverview, fetchCalendar, fetchDay,
   // exported for tests
-  buildOverview, buildCalendar, buildDay, secondsOnDay, zonedMidnight, isoWeek, dayInTz, median,
+  fromMyReading, fromReadingDay, buildOverview, buildCalendar, buildDay, secondsOnDay, zonedMidnight, isoWeek, dayInTz, median,
 };
