@@ -74,6 +74,16 @@ test('a name that also resolves to a private address never connects there', asyn
   assert.deepEqual(asked, ['rebind.example']);
 });
 
+test('link-local and cloud metadata are refused even as the configured server', async (t) => {
+  for (const host of ['169.254.169.254', '169.254.1.1', '2852039166', '[::ffff:169.254.169.254]', '[64:ff9b::a9fe:a9fe]', '[fe80::1]', '[fd00:ec2::254]', '168.63.129.16', '100.100.100.200']) {
+    const url = `http://${host}/latest/meta-data/`;
+    await assert.rejects(safeFetch(url, {}, url), blocked, host);
+    await assert.rejects(configuredFetch(url), blocked, host);
+  }
+  t.mock.method(dns, 'lookup', (host, opts, cb) => cb(null, [{ address: '169.254.169.254', family: 4 }]));
+  await assert.rejects(configuredFetch('http://meta.example/'), blocked);
+});
+
 test('BLOCK_PRIVATE_NETWORKS covers configured servers, ALLOWED_PRIVATE_HOSTS makes exceptions', async () => {
   const mine = await listen((q, r) => r.end('ok'));
   const { port } = new URL(mine);

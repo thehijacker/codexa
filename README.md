@@ -154,7 +154,7 @@ All configuration is via environment variables:
 | `DATA_DIR` | no | `./data` | Path to persistent data (books, covers, fonts, DB) |
 | `CORS_ORIGIN` | no | _(same-origin)_ | Allowed CORS origin, e.g. `https://books.example.com` |
 | `DEBUG` | no | `false` | Set to `true` to enable verbose browser console logging (all `[reader]`, `[api]`, `[kosync]`, etc. messages). Off by default — only warnings and errors are shown. |
-| `BLOCK_PRIVATE_NETWORKS` | no | `false` | Set to `true` to stop users from pointing OPDS, KOSync or BookOrbit at private/local addresses. Recommended when registration is open to people you don't trust, since any user can otherwise add a server address on your internal network. |
+| `BLOCK_PRIVATE_NETWORKS` | no | `false` | Set to `true` to stop users from pointing OPDS, KOSync or BookOrbit at private/local addresses. Recommended when registration is open to people you don't trust, since any user can otherwise add a server address on your internal network. Link-local and cloud metadata addresses (e.g. `169.254.169.254`) are always blocked. |
 | `ALLOWED_PRIVATE_HOSTS` | no | _(none)_ | Comma-separated private hosts that are always allowed (port optional), e.g. `calibre.lan,192.168.1.5:8080`. Also needed if a catalog on one host links to books or covers on a different private host. |
 | `OIDC_PROVIDERS` | no | _(none)_ | Comma-separated list of OIDC provider keys to enable. See [OIDC Login](#oidc-login-google-apple-self-hosted). |
 | `OIDC_BASE_URL` | only if `OIDC_PROVIDERS` set | — | Public base URL Codexa is reachable at, used to build the OIDC callback URL |
