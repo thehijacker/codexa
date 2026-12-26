@@ -3754,6 +3754,22 @@ function updateActiveTocItem(href) {
 
 function chapterLabelFromHref(href) {
   if (!href || !tocFlatItems.length) return '';
+  // The open file: same answer as the TOC highlight (updateActiveTocItem). The suffix-stripped
+  // matching below can't be used first: Calibre books named index_split_000…_064.html all strip
+  // to "index.html", so every chapter matched the book's first TOC entry (confirmed live).
+  if (_cxReader && href === currentHref) {
+    if (tocFlatItems.some(item => _tocExactBase(item.href) === _tocExactBase(href))) {
+      const curPage = _cxReader._paginator?.currentPage ?? 1;
+      const hit = resolveActiveTocEntry(href, curPage, _cxReader._paginator?.pageCount ?? curPage);
+      if (hit) return hit.winner.label;
+    }
+    // A file with no TOC entry of its own belongs to the last chapter before it.
+    const rangeMatch = _cxRangeActiveToc();
+    if (rangeMatch) return rangeMatch.label;
+  }
+  // Any other file (search results): its exact file name first, for the same reason.
+  const exact = tocFlatItems.find(item => _tocExactBase(item.href) === _tocExactBase(href));
+  if (exact) return exact.label;
   // Normalize: decode URI, strip anchor/query, collapse backslash, lowercase,
   // and strip _split_NNN suffix so split-chapter spine files match TOC entries.
   const norm = (h) => decodeURIComponent(h || '')
