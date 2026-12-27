@@ -2,6 +2,7 @@ require('dotenv').config();
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
+const { isLocalHop } = require('./utils/localHop');
 const crypto = require('crypto');
 const cors = require('cors');
 const compression = require('compression');
@@ -63,9 +64,11 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 64) {
 initDb();
 
 // ── Middleware ────────────────────────────────────────────────────────────────
-// Trust the first proxy hop (nginx/traefik/etc.) so express-rate-limit can
-// read the real client IP from X-Forwarded-For correctly.
-app.set('trust proxy', 1);
+// Trust the first proxy hop (nginx/traefik/etc.) so express-rate-limit can read the real client IP
+// from X-Forwarded-For — but only when that hop is on this machine or the local network (a reverse
+// proxy, Docker, Cloudflare Tunnel). A client reaching Codexa directly from the internet could
+// otherwise send a made-up X-Forwarded-For on every request and never hit the login limits.
+app.set('trust proxy', (addr, hop) => hop === 0 && isLocalHop(addr));
 
 // Gzip every response (JS/CSS/HTML/JSON) — nothing was compressing these before, so every asset
 // (main.css, reader.js, etc.) was going out over the wire at full size on every request.
