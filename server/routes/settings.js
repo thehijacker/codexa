@@ -18,6 +18,19 @@ function stripDictionaryKeys(prefs) {
 }
 
 // ── GET /api/settings ─────────────────────────────────────────────────────────
+// GET / no longer sends OPDS passwords, so a list saved back without them keeps the stored one
+// for the same catalog (same position and URL) instead of erasing it.
+function keepOpdsPasswords(incoming, storedJson) {
+  if (!Array.isArray(incoming)) return [];
+  let stored = [];
+  try { stored = JSON.parse(storedJson || '[]'); } catch { /* keep none */ }
+  return incoming.map((s, i) => {
+    const { has_password: _, ...server } = s || {};
+    if (!server.password && stored[i]?.url === server.url) server.password = stored[i].password || '';
+    return server;
+  });
+}
+
 router.get('/', (req, res) => {
   const db  = getDb();
   let row = db.prepare('SELECT * FROM user_settings WHERE user_id = ?').get(req.user.id);
@@ -33,7 +46,8 @@ router.get('/', (req, res) => {
   }
 
   res.json({
-    opds_servers:            JSON.parse(row.opds_servers  || '[]'),
+    // Passwords stay on the server, same as the KOSync/BookOrbit ones below.
+    opds_servers:            JSON.parse(row.opds_servers  || '[]').map(({ password, ...s }) => ({ ...s, has_password: !!password })),
     kosync_url:              row.kosync_url,
     kosync_username:         row.kosync_username,
     has_kosync_password:     row.kosync_password_enc !== '',
@@ -79,7 +93,7 @@ router.put('/', (req, res) => {
 
   // Only update fields that were explicitly provided
   const next = {
-    opds_servers:            opds_servers    !== undefined ? JSON.stringify(opds_servers)    : row.opds_servers,
+    opds_servers:            opds_servers    !== undefined ? JSON.stringify(keepOpdsPasswords(opds_servers, row.opds_servers)) : row.opds_servers,
     kosync_url:              kosync_url      !== undefined ? String(kosync_url)              : row.kosync_url,
     kosync_username:         kosync_username !== undefined ? String(kosync_username)         : row.kosync_username,
     // Empty string means "clear password"; undefined means "keep existing"

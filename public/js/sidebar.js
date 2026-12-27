@@ -60,10 +60,9 @@ export async function initSidebar({ onShelfSelect = null, activeShelfId = 'all' 
 
   // BookOrbit + Online library nav item visibility — fetched here (not left to library.js's own
   // /settings fetch) so both are correct even when the app opens directly into a non-library
-  // panel. One request for both: GET /settings already returns opds_servers in full (it's the
-  // same data GET /opds/servers exposes, just not password-stripped — fine here since it's never
-  // rendered, only counted), so there's no need for a second round trip on every page load just
-  // to check whether any OPDS server is configured.
+  // panel. One request for both: GET /settings also lists the OPDS servers (without passwords),
+  // so there's no need for a second round trip on every page load just to check whether any OPDS
+  // server is configured.
   apiFetch('/settings').then(s => {
     setBookorbitNavVisible(!!s.bookorbit_sync_enabled);
     if (s.bookorbit_sync_enabled) checkBookorbitHealth();
